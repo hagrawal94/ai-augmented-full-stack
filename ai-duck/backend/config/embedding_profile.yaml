@@ -1,0 +1,70 @@
+# =========================================
+# Global System Configuration (Project1+2)
+# =========================================
+
+embedding_profile:
+  name: "nomic-embed-text"
+  dimension: 768
+  metric: "cosine"
+  normalization: "l2"
+
+retrieval_policies:
+  strict:
+    top_k: 3
+    min_similarity: 0.55
+  balanced:
+    top_k: 6
+    min_similarity: 0.42
+  exploratory:
+    top_k: 10
+    min_similarity: 0.35
+
+sufficiency:
+  enabled: true
+  default_mode: SEMANTIC
+  structural_override: true
+  classification_source: vector_db
+
+context_assembler:
+  require_min_chunks: 1
+
+  semantic:
+    strong_anchor_threshold: 0.40
+    min_discrimination_gap: 0.05
+    min_relevance_mass: 0.30
+
+  structural:
+    require_exact_anchor: true
+    allow_multi_chunk_aggregation: true
+    relevance_mass_check: false
+
+vector_store:
+  type: "chroma"
+  host: "http://localhost:8000"
+  collections:
+    documents: "ai_duck_docs_v5"
+    sufficiency_classifiers: "sufficiency_classifiers"
+
+tokenizer:
+  type: "default"
+  lowercase: true
+  strip_punctuation: true
+  special_tokens:
+    - "[CLS]"
+    - "[SEP]"
+    - "[PAD]"
+  use_in_document_loader: true
+  use_in_query_encoder: true
+
+logging:
+  level: "INFO"
+  observability: true
+
+streaming:
+  enabled: true
+  chunk_size: 256
+  timeout_ms: 5000
+
+execution_awareness:
+  approximate_token_budget_hint: "limited"
+  expected_behavior_on_truncation: "Prefer clarification over completion"

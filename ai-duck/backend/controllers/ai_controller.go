@@ -54,8 +54,8 @@ func (c *AIController) GenerateStream(w http.ResponseWriter, r *http.Request) {
 	log.Printf("Mode Selected: %s", selectedMode)
 
 	// 3. Prompt Contract
-	// Identity is hardcoded for now, but could be injected
-	p := c.promptContract.ConstructPrompt("", req.UserPrompt, constraints)
+	// Default to RUBBER_DUCK strategy for Project 1 controller
+	p := c.promptContract.ConstructPrompt(prompt.RUBBER_DUCK, req.UserPrompt, constraints)
 
 	// 4. Conversation State
 	// Generate a request ID for this ephemeral state

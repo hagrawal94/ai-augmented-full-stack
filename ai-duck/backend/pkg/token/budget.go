@@ -3,7 +3,9 @@ package token
 import (
 	"backend/pkg/prompt"
 	"backend/pkg/state"
+	"backend/pkg/tokenizer"
 	"errors"
+	"log"
 )
 
 type EnforcementPolicy string
@@ -27,15 +29,23 @@ type TokenBudgetChecker interface {
 	Enforce(p prompt.Prompt, s state.ConversationState, limit int, reserved int, policy EnforcementPolicy) (prompt.Prompt, state.ConversationState, BudgetStatus, error)
 }
 
-type simpleBudgetEnforcer struct{}
+type simpleBudgetEnforcer struct {
+	tokenizer tokenizer.Tokenizer
+}
 
-func NewTokenBudgetEnforcer() TokenBudgetChecker {
-	return &simpleBudgetEnforcer{}
+func NewTokenBudgetEnforcer(t tokenizer.Tokenizer) TokenBudgetChecker {
+	return &simpleBudgetEnforcer{tokenizer: t}
 }
 
 func (e *simpleBudgetEnforcer) Enforce(p prompt.Prompt, s state.ConversationState, limit int, reserved int, policy EnforcementPolicy) (prompt.Prompt, state.ConversationState, BudgetStatus, error) {
-	// Simple char count approximation for now
-	currentTokens := len(p.System) + len(p.Identity) + len(p.User)
+	// Use actual tokenizer for counting
+	systemTokens := e.tokenizer.CountTokens(p.System)
+	identityTokens := e.tokenizer.CountTokens(p.Identity)
+	userTokens := e.tokenizer.CountTokens(p.User)
+	currentTokens := systemTokens + identityTokens + userTokens
+
+	log.Printf("[DEBUG] TokenBudget: system=%d, identity=%d, user=%d -> total_tokens=%d",
+		systemTokens, identityTokens, userTokens, currentTokens)
 
 	// If we had state context, we'd add it here
 	// currentTokens += len(s.History...)
@@ -52,16 +62,16 @@ func (e *simpleBudgetEnforcer) Enforce(p prompt.Prompt, s state.ConversationStat
 
 	if policy == TruncateUserInput {
 		// Calculate available space
-		fixedCost := len(p.System) + len(p.Identity)
-		availableForUser := budget - fixedCost
+		fixedCost := systemTokens + identityTokens
+		availableForUserTokens := budget - fixedCost
 
-		if availableForUser <= 0 {
+		if availableForUserTokens <= 0 {
 			return p, s, Rejected, errors.New("token budget too small even for system prompt")
 		}
 
-		// Truncate
-		if len(p.User) > availableForUser {
-			p.User = p.User[:availableForUser] + "...[truncated]"
+		// Truncate if user input exceeds available token budget
+		if userTokens > availableForUserTokens {
+			p.User = e.tokenizer.TruncateTokens(p.User, availableForUserTokens)
 			return p, s, Truncated, nil
 		}
 	}

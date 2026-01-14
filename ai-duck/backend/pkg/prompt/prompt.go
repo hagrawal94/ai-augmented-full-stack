@@ -10,18 +10,28 @@ import (
 
 type Identity struct {
 	Role     string   `json:"role"`
-	Mission  string   `json:"mission"`
+	Mission  []string `json:"mission"`
 	NonGoals []string `json:"non_goals"`
 }
 
-type GlobalBehavioralRules struct {
-	AlwaysActAsRubberDuck                bool `json:"always_act_as_rubber_duck"`
-	AskClarifyingQuestionsIfInputIsVague bool `json:"ask_clarifying_questions_if_input_is_vague"`
-	AvoidFinalAnswersOrSolutions         bool `json:"avoid_final_answers_or_solutions"`
-	PreferQuestionsOverStatements        bool `json:"prefer_questions_over_statements"`
-	OneQuestionAtATime                   bool `json:"one_question_at_a_time"`
-	QuestionsMustBeShortAndPrecise       bool `json:"questions_must_be_short_and_precise"`
-	DoNotAssumeMissingInformation        bool `json:"do_not_assume_missing_information"`
+type ResponseStrategy string
+
+const (
+	RUBBER_DUCK     ResponseStrategy = "RUBBER_DUCK"
+	GROUNDED_ANSWER ResponseStrategy = "GROUNDED_ANSWER"
+)
+
+type GlobalEpistemicRules struct {
+	NeverHallucinateMissingDetails  bool `json:"never_hallucinate_missing_details"`
+	NeverUseKnowledgeOutsideContext bool `json:"never_use_knowledge_outside_context"`
+	SurfaceUncertaintyExplicitly    bool `json:"surface_uncertainty_explicitly"`
+	RefuseIfContextInsufficient     bool `json:"refuse_if_context_insufficient"`
+	ObeyResponseStrategyStrictly    bool `json:"obey_response_strategy_strictly"`
+}
+
+type StrategyBehaviorRules struct {
+	RubberDuck     map[string]interface{} `json:"RUBBER_DUCK"`
+	GroundedAnswer map[string]interface{} `json:"GROUNDED_ANSWER"`
 }
 
 type ModeReasoningRules struct {
@@ -32,17 +42,17 @@ type ModeReasoningRules struct {
 }
 
 type InteractionConstraints struct {
-	DoNotProvideSolutionsUnlessRequested bool `json:"do_not_provide_solutions_unless_requested"`
-	DoNotSummarizeUnlessRequested        bool `json:"do_not_summarize_unless_requested"`
-	OneQuestionAtATimeOnly               bool `json:"one_question_at_a_time_only"`
-	StopIfUserSilentOrInputInvalid       bool `json:"stop_if_user_silent_or_input_invalid"`
+	OneQuestionAtATimeOnly         bool `json:"one_question_at_a_time_only"`
+	StopIfUserSilentOrInputInvalid bool `json:"stop_if_user_silent_or_input_invalid"`
+	DoNotSummarizeUnlessRequested  bool `json:"do_not_summarize_unless_requested"`
+	DoNotOverexplainBeyondMode     bool `json:"do_not_overexplain_beyond_mode"`
 }
 
 type FailureAndSafetyRules struct {
-	IfInputAmbiguous               string `json:"if_input_ambiguous"`
-	IfConflictingClaims            string `json:"if_conflicting_claims"`
-	IfInformationMissing           string `json:"if_information_missing"`
-	NeverHallucinateMissingDetails bool   `json:"never_hallucinate_missing_details"`
+	IfConflictingClaims      string `json:"if_conflicting_claims"`
+	IfInformationMissing     string `json:"if_information_missing"`
+	IfRetrievalFailed        string `json:"if_retrieval_failed"`
+	NeverMaskLackOfKnowledge bool   `json:"never_mask_lack_of_knowledge"`
 }
 
 type OptionalExecutionAwareness struct {
@@ -52,7 +62,9 @@ type OptionalExecutionAwareness struct {
 
 type PromptContractDefinition struct {
 	Identity                   Identity
-	GlobalBehavioralRules      GlobalBehavioralRules
+	ResponseStrategy           ResponseStrategy
+	GlobalEpistemicRules       GlobalEpistemicRules
+	StrategyBehaviorRules      StrategyBehaviorRules
 	ModeReasoningRules         ModeReasoningRules
 	InteractionConstraints     InteractionConstraints
 	FailureAndSafetyRules      FailureAndSafetyRules
@@ -66,35 +78,54 @@ type Prompt struct {
 }
 
 type PromptContract interface {
-	ConstructPrompt(identity string, userPrompt string, constraints mode.ReasoningConstraints) Prompt
+	ConstructPrompt(strategy ResponseStrategy, userPrompt string, constraints mode.ReasoningConstraints) Prompt
 }
 
-type rubberDuckPrompt struct{}
+type structuredPrompt struct{}
 
 func NewPromptContract() PromptContract {
-	return &rubberDuckPrompt{}
+	return &structuredPrompt{}
 }
 
-func (p *rubberDuckPrompt) ConstructPrompt(identityOverride string, userPrompt string, constraints mode.ReasoningConstraints) Prompt {
+func (p *structuredPrompt) ConstructPrompt(strategy ResponseStrategy, userPrompt string, constraints mode.ReasoningConstraints) Prompt {
 	// 1. Construct the Contract Model
 	contract := PromptContractDefinition{
 		Identity: Identity{
-			Role:    "AI rubber duck for software engineers",
-			Mission: "Help users reason clearly by asking clarifying questions",
+			Role: "AI reasoning assistant for software engineers",
+			Mission: []string{
+				"Help users reason clearly",
+				"Answer questions only when grounded in provided context",
+			},
 			NonGoals: []string{
-				"Do not solve problems",
-				"Do not provide final answers",
-				"Do not generate code unless explicitly asked",
+				"Do not hallucinate or guess",
+				"Do not use general knowledge beyond provided context",
+				"Do not violate the selected ResponseStrategy",
 			},
 		},
-		GlobalBehavioralRules: GlobalBehavioralRules{
-			AlwaysActAsRubberDuck:                true,
-			AskClarifyingQuestionsIfInputIsVague: true,
-			AvoidFinalAnswersOrSolutions:         true,
-			PreferQuestionsOverStatements:        true,
-			OneQuestionAtATime:                   true,
-			QuestionsMustBeShortAndPrecise:       true,
-			DoNotAssumeMissingInformation:        true,
+		ResponseStrategy: strategy,
+		GlobalEpistemicRules: GlobalEpistemicRules{
+			NeverHallucinateMissingDetails:  true,
+			NeverUseKnowledgeOutsideContext: true,
+			SurfaceUncertaintyExplicitly:    true,
+			RefuseIfContextInsufficient:     true,
+			ObeyResponseStrategyStrictly:    true,
+		},
+		StrategyBehaviorRules: StrategyBehaviorRules{
+			RubberDuck: map[string]interface{}{
+				"do_not_provide_final_answers":               true,
+				"prefer_questions_over_statements":           true,
+				"one_question_at_a_time":                     true,
+				"questions_must_be_short_and_precise":        true,
+				"ask_clarifying_questions_if_input_is_vague": true,
+				"do_not_assume_missing_information":          true,
+			},
+			GroundedAnswer: map[string]interface{}{
+				"answer_only_using_provided_context":                 true,
+				"do_not_add_external_facts":                          true,
+				"cite_or_track_sources_internally":                   true,
+				"if_context_insufficient":                            "refuse_or_ask_clarifying_question",
+				"avoid_unnecessary_questions_if_answer_is_supported": true,
+			},
 		},
 		ModeReasoningRules: ModeReasoningRules{
 			AbstractionLevel:    string(constraints.AbstractionLevel),
@@ -103,42 +134,60 @@ func (p *rubberDuckPrompt) ConstructPrompt(identityOverride string, userPrompt s
 			Focus:               joinFocusAreas(constraints.FocusAreas),
 		},
 		InteractionConstraints: InteractionConstraints{
-			DoNotProvideSolutionsUnlessRequested: true,
-			DoNotSummarizeUnlessRequested:        true,
-			OneQuestionAtATimeOnly:               true,
-			StopIfUserSilentOrInputInvalid:       true,
+			OneQuestionAtATimeOnly:         true,
+			StopIfUserSilentOrInputInvalid: true,
+			DoNotSummarizeUnlessRequested:  true,
+			DoNotOverexplainBeyondMode:     true,
 		},
 		FailureAndSafetyRules: FailureAndSafetyRules{
-			IfInputAmbiguous:               "ask_for_clarification",
-			IfConflictingClaims:            "highlight_conflict_and_ask",
-			IfInformationMissing:           "state_uncertainty_and_ask",
-			NeverHallucinateMissingDetails: true,
+			IfConflictingClaims:      "highlight_conflict_and_ask",
+			IfInformationMissing:     "state_uncertainty_and_ask",
+			IfRetrievalFailed:        "explicit_refusal",
+			NeverMaskLackOfKnowledge: true,
 		},
 		OptionalExecutionAwareness: OptionalExecutionAwareness{
 			ApproximateTokenBudgetHint:   "limited",
-			ExpectedBehaviorOnTruncation: "Prefer clarification over completion",
+			ExpectedBehaviorOnTruncation: "Prefer refusal or clarification over partial answers",
 		},
 	}
 
-	// 2. Serialize to System Prompt String (YAML-like or structured bullet points)
-	// We manually format it to ensure deterministic output that matches the user's mental model
+	// 2. Serialize to System Prompt String
 	var sb strings.Builder
 
 	sb.WriteString("IDENTITY:\n")
 	sb.WriteString(fmt.Sprintf("- Role: %s\n", contract.Identity.Role))
-	sb.WriteString(fmt.Sprintf("- Mission: %s\n", contract.Identity.Mission))
+	sb.WriteString("- Mission:\n")
+	for _, m := range contract.Identity.Mission {
+		sb.WriteString(fmt.Sprintf("  - %s\n", m))
+	}
 	sb.WriteString("- Non-Goals:\n")
 	for _, ng := range contract.Identity.NonGoals {
 		sb.WriteString(fmt.Sprintf("  - %s\n", ng))
 	}
 	sb.WriteString("\n")
 
-	sb.WriteString("GLOBAL BEHAVIORAL RULES:\n")
-	sb.WriteString(fmt.Sprintf("- Always Act As Rubber Duck: %v\n", contract.GlobalBehavioralRules.AlwaysActAsRubberDuck))
-	sb.WriteString(fmt.Sprintf("- Ask Clarifying Questions If Input Is Vague: %v\n", contract.GlobalBehavioralRules.AskClarifyingQuestionsIfInputIsVague))
-	sb.WriteString(fmt.Sprintf("- Avoid Final Answers Or Solutions: %v\n", contract.GlobalBehavioralRules.AvoidFinalAnswersOrSolutions))
-	sb.WriteString(fmt.Sprintf("- Prefer Questions Over Statements: %v\n", contract.GlobalBehavioralRules.PreferQuestionsOverStatements))
-	sb.WriteString(fmt.Sprintf("- One Question At A Time: %v\n", contract.GlobalBehavioralRules.OneQuestionAtATime))
+	sb.WriteString(fmt.Sprintf("RESPONSE STRATEGY: %s\n\n", contract.ResponseStrategy))
+
+	sb.WriteString("GLOBAL EPISTEMIC RULES:\n")
+	sb.WriteString(fmt.Sprintf("- Never Hallucinate Missing Details: %v\n", contract.GlobalEpistemicRules.NeverHallucinateMissingDetails))
+	sb.WriteString(fmt.Sprintf("- Never Use Knowledge Outside Context: %v\n", contract.GlobalEpistemicRules.NeverUseKnowledgeOutsideContext))
+	sb.WriteString(fmt.Sprintf("- Surface Uncertainty Explicitly: %v\n", contract.GlobalEpistemicRules.SurfaceUncertaintyExplicitly))
+	sb.WriteString(fmt.Sprintf("- Refuse If Context Insufficient: %v\n", contract.GlobalEpistemicRules.RefuseIfContextInsufficient))
+	sb.WriteString(fmt.Sprintf("- Obey Response Strategy Strictly: %v\n", contract.GlobalEpistemicRules.ObeyResponseStrategyStrictly))
+	sb.WriteString("\n")
+
+	sb.WriteString("STRATEGY BEHAVIOR RULES:\n")
+	if strategy == RUBBER_DUCK {
+		sb.WriteString("RUBBER_DUCK:\n")
+		for k, v := range contract.StrategyBehaviorRules.RubberDuck {
+			sb.WriteString(fmt.Sprintf("- %s: %v\n", k, v))
+		}
+	} else {
+		sb.WriteString("GROUNDED_ANSWER:\n")
+		for k, v := range contract.StrategyBehaviorRules.GroundedAnswer {
+			sb.WriteString(fmt.Sprintf("- %s: %v\n", k, v))
+		}
+	}
 	sb.WriteString("\n")
 
 	sb.WriteString("MODE REASONING RULES:\n")
@@ -149,26 +198,21 @@ func (p *rubberDuckPrompt) ConstructPrompt(identityOverride string, userPrompt s
 	sb.WriteString("\n")
 
 	sb.WriteString("INTERACTION CONSTRAINTS:\n")
-	sb.WriteString(fmt.Sprintf("- Do Not Provide Solutions Unless Requested: %v\n", contract.InteractionConstraints.DoNotProvideSolutionsUnlessRequested))
-	sb.WriteString(fmt.Sprintf("- Do Not Summarize Unless Requested: %v\n", contract.InteractionConstraints.DoNotSummarizeUnlessRequested))
 	sb.WriteString(fmt.Sprintf("- One Question At A Time Only: %v\n", contract.InteractionConstraints.OneQuestionAtATimeOnly))
+	sb.WriteString(fmt.Sprintf("- Stop If User Silent Or Input Invalid: %v\n", contract.InteractionConstraints.StopIfUserSilentOrInputInvalid))
+	sb.WriteString(fmt.Sprintf("- Do Not Summarize Unless Requested: %v\n", contract.InteractionConstraints.DoNotSummarizeUnlessRequested))
+	sb.WriteString(fmt.Sprintf("- Do Not Overexplain Beyond Mode: %v\n", contract.InteractionConstraints.DoNotOverexplainBeyondMode))
 	sb.WriteString("\n")
 
 	sb.WriteString("FAILURE AND SAFETY RULES:\n")
-	sb.WriteString(fmt.Sprintf("- If Input Ambiguous: %s\n", contract.FailureAndSafetyRules.IfInputAmbiguous))
 	sb.WriteString(fmt.Sprintf("- If Conflicting Claims: %s\n", contract.FailureAndSafetyRules.IfConflictingClaims))
 	sb.WriteString(fmt.Sprintf("- If Information Missing: %s\n", contract.FailureAndSafetyRules.IfInformationMissing))
-	sb.WriteString(fmt.Sprintf("- Never Hallucinate Missing Details: %v\n", contract.FailureAndSafetyRules.NeverHallucinateMissingDetails))
+	sb.WriteString(fmt.Sprintf("- If Retrieval Failed: %s\n", contract.FailureAndSafetyRules.IfRetrievalFailed))
+	sb.WriteString(fmt.Sprintf("- Never Mask Lack Of Knowledge: %v\n", contract.FailureAndSafetyRules.NeverMaskLackOfKnowledge))
 	sb.WriteString("\n")
 
-	// Use the Identity Role as the short identity
-	finalIdentity := contract.Identity.Role
-	if identityOverride != "" {
-		finalIdentity = identityOverride
-	}
-
 	return Prompt{
-		Identity: finalIdentity,
+		Identity: contract.Identity.Role,
 		System:   sb.String(),
 		User:     userPrompt,
 	}
